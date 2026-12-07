@@ -203,7 +203,7 @@ printf '%s\n' \
 ## Ссылки
 
 - npm: https://www.npmjs.com/package/wikivibe-images-mcp
-- исходники: https://github.com/AlexMi64/wikivibe-images-mcp
+- исходники: https://github.com/wikivibe-dev/wikivibe-images-mcp
 
 ## Лицензия
 

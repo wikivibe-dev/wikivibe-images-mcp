@@ -39,11 +39,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AlexMi64/wikivibe-images-mcp.git"
+    "url": "git+https://github.com/wikivibe-dev/wikivibe-images-mcp.git"
   },
-  "homepage": "https://github.com/AlexMi64/wikivibe-images-mcp#readme",
+  "homepage": "https://github.com/wikivibe-dev/wikivibe-images-mcp#readme",
   "bugs": {
-    "url": "https://github.com/AlexMi64/wikivibe-images-mcp/issues"
+    "url": "https://github.com/wikivibe-dev/wikivibe-images-mcp/issues"
   },
   "dependencies": {}
 }
