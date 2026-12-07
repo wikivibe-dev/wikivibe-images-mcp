@@ -214,3 +214,7 @@ MIT
 [Правила для разработчиков и ИИ](AGENTS.md) · [Контракт проекта](specs/README.md) · [Общий порядок работы WikiVibe](https://github.com/wikivibe-dev/.github/blob/main/CONTRIBUTING.md)
 
 Для локальной проверки установите зависимости и запустите npm run typecheck. Рабочие вызовы провайдера требуют отдельно настроенного окружения.
+
+## Участие в разработке
+
+[Правила веток, Pull Request и ревью](CONTRIBUTING.md#pull-request-и-ревью).
