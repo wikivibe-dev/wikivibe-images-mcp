@@ -2,10 +2,31 @@ name: CI
 
 on:
   workflow_dispatch:
+  # Automatic checks for build inputs and deployment. Use Actions for other changes.
   pull_request:
-    paths-ignore:
-      - 'AGENTS.md'
-      - 'CONTRIBUTING.md'
+    paths:
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - '**/Dockerfile*'
+      - '**/*.Dockerfile'
+      - '**/.dockerignore'
+      - '**/compose*.y*ml'
+      - '**/deploy/**'
+      - '**/helm/**'
+      - '**/migrations/**'
+      - '**/package.json'
+      - '**/package-lock.json'
+      - '**/pnpm-lock.yaml'
+      - '**/pnpm-workspace.yaml'
+      - '**/go.mod'
+      - '**/go.sum'
+      - '**/requirements*.txt'
+      - '**/requirements*.lock'
+      - '**/pyproject.toml'
+      - '**/uv.lock'
+      - '**/tsconfig*.json'
+      - '**/vite.config.*'
+      - 'server.json'
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
