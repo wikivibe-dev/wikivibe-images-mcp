@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, isAbsolute, join, resolve } from "node:path";
-import { getJson, postForm, postJson } from "./api.js";
+import { getJson, postForm, postJson, WikiVibeError } from "./api.js";
 import type { Credentials } from "./credentials.js";
 
 export const DEFAULT_IMAGE_MODEL = process.env.WIKIVIBE_IMAGE_MODEL?.trim() || "gpt-image-2.5";
@@ -88,6 +88,7 @@ async function collectImages(
 		if (item.revised_prompt) revisedPrompts.push(item.revised_prompt);
 		if (item.b64_json) {
 			const bytes = Buffer.from(item.b64_json, "base64");
+			if (!bytes.length) continue;
 			images.push(await persistImage(bytes, sniffMime(bytes), prompt, index, outputPath));
 			continue;
 		}
@@ -95,9 +96,13 @@ async function collectImages(
 			const downloaded = await fetch(item.url, { signal: AbortSignal.timeout(120_000) });
 			if (!downloaded.ok) throw new Error(`Failed to download image: HTTP ${downloaded.status}`);
 			const bytes = Buffer.from(await downloaded.arrayBuffer());
+			if (!bytes.length) continue;
 			const mimeType = downloaded.headers.get("content-type")?.split(";")[0] ?? sniffMime(bytes);
 			images.push(await persistImage(bytes, mimeType, prompt, index, outputPath));
 		}
+	}
+	if (!images.length) {
+		throw new WikiVibeError("No image returned. Check your request history before trying again.", 200);
 	}
 	return { images, revisedPrompts };
 }

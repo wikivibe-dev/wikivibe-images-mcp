@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createServer } from "./server.js";
 import { getJson, WikiVibeError } from "./api.js";
 import { editImage, generateImage } from "./images.js";
 
@@ -57,4 +60,55 @@ test("paid image requests and safe reads have separate retry policies", async (t
 	respond = () => calls === 1 ? new Response(null, { status: 504 }) : Response.json({ data: [] });
 	assert.deepEqual(await getJson(credentials, "/models"), { data: [] });
 	assert.equal(calls, 2);
+});
+
+test("MCP reports empty results without repeating paid requests and keeps successful batch files", async (t) => {
+	const directory = await mkdtemp(join(tmpdir(), "image-mcp-"));
+	const env = { WIKIVIBE_OUTPUT_DIR: directory, WIKIVIBE_CONFIG_DIR: directory, WIKIVIBE_API_KEY: "test" };
+	for (const [key, value] of Object.entries(env)) {
+		const previous = process.env[key];
+		process.env[key] = value;
+		t.after(() => {
+			if (previous === undefined) delete process.env[key];
+			else process.env[key] = previous;
+		});
+	}
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	const source = join(directory, "source.png");
+	await writeFile(source, Buffer.of(1));
+	const good = { data: [{ b64_json: "AQ==" }] };
+	const empty = { data: [] };
+	const replies = [empty, empty, good, empty, good, good, good];
+	let calls = 0;
+	t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+		assert.equal(init?.method, "POST");
+		return Response.json(replies[calls++]);
+	});
+	const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+	const server = createServer();
+	const client = new Client({ name: "test", version: "1" });
+	t.after(async () => { await client.close(); await server.close(); });
+	await server.connect(serverSide);
+	await client.connect(clientSide);
+	const single = await client.callTool({ name: "generate_image", arguments: { prompt } });
+	assert.equal(calls, 1);
+	assert.equal(single.isError, true);
+	assert.match(JSON.stringify(single.content), /no image.*history/i);
+	const edit = await client.callTool({ name: "edit_image", arguments: { prompt, images: [source] } });
+	assert.equal(calls, 2);
+	assert.equal(edit.isError, true);
+	assert.match(JSON.stringify(edit.content), /no image.*history/i);
+	const saved = join(directory, "first.png");
+	const mixed = await client.callTool({
+		name: "generate_image", arguments: { prompts: ["first", "missing", "last"], output_path: saved },
+	});
+	assert.equal(calls, 5);
+	assert.ok(!mixed.isError);
+	assert.match(JSON.stringify(mixed.content), /Generated 2 of 3.*FAILED.*missing.*no image/i);
+	assert.deepEqual(await readFile(saved), Buffer.of(1));
+	const full = await client.callTool({ name: "generate_image", arguments: { prompts: ["one", "two"] } });
+	assert.equal(calls, 7);
+	assert.ok(!full.isError);
+	assert.match(JSON.stringify(full.content), /Generated 2 of 2/);
+	assert.doesNotMatch(JSON.stringify(full.content), /FAILED/);
 });
