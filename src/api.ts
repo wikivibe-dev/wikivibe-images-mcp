@@ -83,9 +83,7 @@ function retryAfterFrom(response: Response): number | undefined {
 }
 
 function sleep(ms: number): Promise<void> {
-	const { promise, resolve } = Promise.withResolvers<void>();
-	setTimeout(resolve, ms);
-	return promise;
+	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -131,12 +129,12 @@ async function once(credentials: Credentials, path: string, init: RequestInit): 
 	return response;
 }
 
-async function call(credentials: Credentials, path: string, init: RequestInit): Promise<Response> {
+async function read(credentials: Credentials, path: string): Promise<Response> {
 	return await enqueue(async () => {
 		let attempt = 0;
 		for (;;) {
 			try {
-				return await once(credentials, path, init);
+				return await once(credentials, path, { method: "GET" });
 			} catch (error) {
 				attempt += 1;
 				const retryable = error instanceof WikiVibeError && error.retryable;
@@ -152,13 +150,32 @@ async function call(credentials: Credentials, path: string, init: RequestInit): 
 	});
 }
 
+// A second POST can create a separately billed operation, even after a gateway timeout.
+async function postImage<T>(credentials: Credentials, path: string, body: BodyInit): Promise<T> {
+	return enqueue(async () => {
+		let response: Response | undefined;
+		try {
+			response = await once(credentials, path, { method: "POST", body, redirect: "manual" });
+			return (await response.json()) as T;
+		} catch (error) {
+			const status = error instanceof WikiVibeError ? error.status : response?.status ?? 0;
+			if (error instanceof WikiVibeError && status >= 400 && status < 500 && status !== 408) {
+				throw new WikiVibeError(error.message, status, error.hint);
+			}
+			throw new WikiVibeError(
+				`Image request result unknown${status ? " (HTTP " + status + ")" : ""}. Check your usage history before retrying manually.`,
+				status,
+			);
+		}
+	});
+}
+
 export async function postJson<T>(
 	credentials: Credentials,
 	path: string,
 	body: unknown,
 ): Promise<T> {
-	const response = await call(credentials, path, { method: "POST", body: JSON.stringify(body) });
-	return (await response.json()) as T;
+	return postImage<T>(credentials, path, JSON.stringify(body));
 }
 
 export async function postForm<T>(
@@ -166,12 +183,11 @@ export async function postForm<T>(
 	path: string,
 	form: FormData,
 ): Promise<T> {
-	const response = await call(credentials, path, { method: "POST", body: form });
-	return (await response.json()) as T;
+	return postImage<T>(credentials, path, form);
 }
 
 export async function getJson<T>(credentials: Credentials, path: string): Promise<T> {
-	const response = await call(credentials, path, { method: "GET" });
+	const response = await read(credentials, path);
 	return (await response.json()) as T;
 }
 
@@ -179,7 +195,7 @@ export async function getBytes(
 	credentials: Credentials,
 	path: string,
 ): Promise<{ bytes: Buffer; contentType: string }> {
-	const response = await call(credentials, path, { method: "GET" });
+	const response = await read(credentials, path);
 	return {
 		bytes: Buffer.from(await response.arrayBuffer()),
 		contentType: response.headers.get("content-type") ?? "application/octet-stream",
