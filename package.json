@@ -25,6 +25,7 @@
   ],
   "scripts": {
     "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/cli.js",
+    "test": "esbuild src/api.test.ts --bundle --platform=node --format=esm --outfile=.api-test.mjs && node --test .api-test.mjs",
     "typecheck": "tsc --noEmit",
     "prepare": "npm run build",
     "prepack": "npm run typecheck && npm run build"
