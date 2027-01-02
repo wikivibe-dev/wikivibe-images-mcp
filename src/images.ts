@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, isAbsolute, join, resolve } from "node:path";
-import { getJson, postForm, postJson } from "./api.js";
+import { getJson, postForm, postJson, WikiVibeError } from "./api.js";
 import type { Credentials } from "./credentials.js";
 
 export const DEFAULT_IMAGE_MODEL = process.env.WIKIVIBE_IMAGE_MODEL?.trim() || "gpt-image-2.5";
@@ -28,6 +28,7 @@ export interface GeneratedImage {
 }
 
 export interface GenerateResult {
+	warning?: string;
 	model: string;
 	images: GeneratedImage[];
 	revisedPrompts: string[];
@@ -88,6 +89,7 @@ async function collectImages(
 		if (item.revised_prompt) revisedPrompts.push(item.revised_prompt);
 		if (item.b64_json) {
 			const bytes = Buffer.from(item.b64_json, "base64");
+			if (!bytes.length) continue;
 			images.push(await persistImage(bytes, sniffMime(bytes), prompt, index, outputPath));
 			continue;
 		}
@@ -95,9 +97,13 @@ async function collectImages(
 			const downloaded = await fetch(item.url, { signal: AbortSignal.timeout(120_000) });
 			if (!downloaded.ok) throw new Error(`Failed to download image: HTTP ${downloaded.status}`);
 			const bytes = Buffer.from(await downloaded.arrayBuffer());
+			if (!bytes.length) continue;
 			const mimeType = downloaded.headers.get("content-type")?.split(";")[0] ?? sniffMime(bytes);
 			images.push(await persistImage(bytes, mimeType, prompt, index, outputPath));
 		}
+	}
+	if (!images.length) {
+		throw new WikiVibeError("No image returned. Check your request history before trying again.", 200);
 	}
 	return { images, revisedPrompts };
 }
@@ -162,12 +168,27 @@ export async function generateImage(
 	options: GenerateOptions,
 ): Promise<GenerateResult> {
 	const model = options.model?.trim() || DEFAULT_IMAGE_MODEL;
+	return runVariations(model, options, index => generateOne(credentials, options, model, index));
+}
+
+async function runVariations(
+	model: string,
+	options: Pick<GenerateOptions, "n" | "onProgress">,
+	run: (index: number) => Promise<SingleResult>,
+): Promise<GenerateResult> {
 	const total = Math.min(Math.max(options.n ?? 1, 1), MAX_IMAGES_PER_CALL);
 	const images: GeneratedImage[] = [];
 	const revisedPrompts: string[] = [];
 	let usage: unknown;
 	for (let index = 0; index < total; index += 1) {
-		const result = await generateOne(credentials, options, model, index);
+		let result: SingleResult;
+		try {
+			result = await run(index);
+		} catch (error) {
+			if (!images.length) throw error;
+			const warning = `FAILED variation ${index + 1} of ${total}. Stopped. Check request history before trying again.`;
+			return { model, images, revisedPrompts, usage, warning };
+		}
 		images.push(...result.images);
 		revisedPrompts.push(...result.revisedPrompts);
 		usage = result.usage ?? usage;
@@ -230,23 +251,8 @@ export interface EditOptions {
 }
 
 export async function editImage(credentials: Credentials, options: EditOptions): Promise<GenerateResult> {
-	const total = Math.min(Math.max(options.n ?? 1, 1), MAX_IMAGES_PER_CALL);
-	const images: GeneratedImage[] = [];
-	const revisedPrompts: string[] = [];
-	let usage: unknown;
-	for (let index = 0; index < total; index += 1) {
-		const result = await editOne(credentials, options, index);
-		images.push(...result.images);
-		revisedPrompts.push(...result.revisedPrompts);
-		usage = result.usage ?? usage;
-		options.onProgress?.(index + 1, total);
-	}
-	return {
-		model: options.model?.trim() || DEFAULT_IMAGE_MODEL,
-		images,
-		revisedPrompts,
-		usage,
-	};
+	const model = options.model?.trim() || DEFAULT_IMAGE_MODEL;
+	return runVariations(model, options, index => editOne(credentials, options, index));
 }
 
 async function editOne(

@@ -40,12 +40,14 @@ function summarize(
 	model: string,
 	images: Array<{ path: string; bytes: number; mimeType: string; base64: string }>,
 	revisedPrompts: string[],
+	warning?: string,
 ): { text: string; content: ContentBlock[] } {
 	const lines = [`Generated ${images.length} image(s) with ${model}:`];
 	for (const image of images) {
 		lines.push(`  ${image.path} (${image.mimeType}, ${Math.round(image.bytes / 1024)} KB)`);
 	}
 	if (revisedPrompts.length > 0) lines.push(`Revised prompt: ${revisedPrompts.join(" | ")}`);
+	if (warning) lines.push(warning);
 	const content: ContentBlock[] = [{ type: "text", text: lines.join("\n") }];
 	for (const image of images) {
 		content.push({ type: "image", data: image.base64, mimeType: image.mimeType });
@@ -144,7 +146,7 @@ export function createServer(): McpServer {
 					],
 				};
 			}
-			const summary = summarize(result.value.value.model, result.value.value.images, result.value.value.revisedPrompts);
+			const summary = summarize(result.value.value.model, result.value.value.images, result.value.value.revisedPrompts, result.value.value.warning);
 			return { content: summary.content };
 		},
 	);
@@ -184,7 +186,7 @@ export function createServer(): McpServer {
 				});
 			});
 			if (!result.ok) return { isError: true, content: [{ type: "text", text: result.text }] };
-			const summary = summarize(result.value.model, result.value.images, result.value.revisedPrompts);
+			const summary = summarize(result.value.model, result.value.images, result.value.revisedPrompts, result.value.warning);
 			return { content: summary.content };
 		},
 	);
