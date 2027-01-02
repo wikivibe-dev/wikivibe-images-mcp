@@ -78,7 +78,7 @@ test("MCP reports empty results without repeating paid requests and keeps succes
 	await writeFile(source, Buffer.of(1));
 	const good = { data: [{ b64_json: "AQ==" }] };
 	const empty = { data: [] };
-	const replies = [empty, empty, good, empty, good, good, good];
+	const replies = [empty, empty, good, empty, good, good, good, good, empty, good, empty];
 	let calls = 0;
 	t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
 		assert.equal(init?.method, "POST");
@@ -111,4 +111,18 @@ test("MCP reports empty results without repeating paid requests and keeps succes
 	assert.ok(!full.isError);
 	assert.match(JSON.stringify(full.content), /Generated 2 of 2/);
 	assert.doesNotMatch(JSON.stringify(full.content), /FAILED/);
+
+	for (const name of ["generate_image", "edit_image"]) {
+		const path = join(directory, name + ".png");
+		const before: number = calls;
+		const partial = await client.callTool({
+			name, arguments: { prompt, n: 3, output_path: path, ...(name === "edit_image" ? { images: [source] } : {}) },
+		});
+		assert.equal(calls, before + 2);
+		assert.ok(!partial.isError);
+		assert.match(JSON.stringify(partial.content), /FAILED.*2.*3.*history/i);
+		assert.ok(JSON.stringify(partial.content).includes(path));
+		assert.ok(JSON.stringify(partial.content).includes('"type":"image"'));
+		assert.deepEqual(await readFile(path), Buffer.of(1));
+	}
 });
